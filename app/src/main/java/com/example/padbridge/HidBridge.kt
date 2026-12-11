@@ -62,7 +62,7 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
             if (id.toInt() == profile.reportId || id.toInt() == 0)
                 hid?.replyReport(device, type, id, profile.neutralReport())
             else
-                hid?.reportError(device, 2.toByte() // HID error: invalid report ID)
+                hid?.reportError(device, 2.toByte()) // 2 = HID invalid report ID
         }
 
         override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray) {

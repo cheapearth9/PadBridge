@@ -128,7 +128,7 @@ class MainActivity : Activity(), HidBridge.Listener {
     }
 
     private fun refreshControllers() {
-        val names = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
+        val names = InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }
             .filter { d ->
                 d.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
                     d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK

@@ -28,6 +28,7 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
     @Volatile var profile: HidProfile = Settings.profile(ctx)
         private set
     @Volatile private var registered = false
+    @Volatile private var registering = false
     @Volatile private var pending: HidProfile? = null
 
     @Volatile var host: BluetoothDevice? = null
@@ -36,6 +37,12 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
             this@HidBridge.registered = registered
+            registering = false
+            if (registered) {
+                val next = pending
+                if (next != null && next != profile) { hid?.unregisterApp(); return }
+                pending = null
+            }
             if (!registered) {
                 val next = pending
                 if (next != null) {
@@ -72,14 +79,18 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
 
     private fun register() {
         val h = hid ?: return
+        if (registered || registering) return
+        registering = true
         val sdp = BluetoothHidDeviceAppSdpSettings(
             "Pad Bridge", profile.label, "PadBridge",
             if (profile == HidProfile.KEYBOARD) BluetoothHidDevice.SUBCLASS1_KEYBOARD
             else BluetoothHidDevice.SUBCLASS2_GAMEPAD,
             profile.descriptor
         )
-        if (!h.registerApp(sdp, null, null, exec, callback))
+        if (!h.registerApp(sdp, null, null, exec, callback)) {
+            registering = false
             cb.onStatus("registerApp failed (another app may hold the HID profile)")
+        }
     }
 
     private val proxyListener = object : BluetoothProfile.ServiceListener {
@@ -88,7 +99,7 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
             register()
         }
 
-        override fun onServiceDisconnected(profile: Int) { hid = null; host = null; registered = false }
+        override fun onServiceDisconnected(profile: Int) { hid = null; host = null; registered = false; registering = false }
     }
 
     fun start() {
@@ -110,12 +121,14 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
 
     /** Switches the advertised descriptor: unregister, then register again with the new profile. */
     fun setProfile(p: HidProfile) {
-        if (p == profile && registered) return
+        if (p == profile && (registered || registering)) return
         val h = hid ?: run { profile = p; return }
         host?.let { h.disconnect(it) }
         if (registered) {
             pending = p
             h.unregisterApp()
+        } else if (registering) {
+            pending = p
         } else {
             profile = p
             register()

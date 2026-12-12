@@ -94,7 +94,7 @@ class MainActivity : Activity(), HidBridge.Listener {
 
     private fun buildUi() = screen(page().also { col ->
         col.put(tv("Pad Bridge", 30f, bold = true))
-        col.put(tv("Any controller → your iPhone or iPad", 14f, Ui.MUTED), top = 2)
+        col.put(tv("Any controller to your iPhone or iPad", 14f, Ui.MUTED), top = 2)
 
         // status
         val sc = card()

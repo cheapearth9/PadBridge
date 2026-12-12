@@ -48,7 +48,7 @@ class RemapActivity : Activity() {
                 background = rounded(Ui.CARD)
                 setPadding(dp(16), dp(10), dp(12), dp(10))
             }
-            row.put(tv("$name  →", 17f, bold = true), weight = 1f)
+            row.put(tv("$name acts as", 17f, bold = true), weight = 1f)
             val sp = Spinner(this).apply {
                 adapter = ArrayAdapter(
                     this@RemapActivity, android.R.layout.simple_spinner_dropdown_item, GamepadState.NAMES

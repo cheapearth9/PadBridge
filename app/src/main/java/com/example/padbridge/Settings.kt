@@ -19,4 +19,20 @@ object Settings {
     fun setDeadzone(c: Context, pct: Int) {
         prefs(c).edit().putInt("deadzone", pct.coerceIn(0, 30)).apply()
     }
+
+    /** remap[input] = output button index (see GamepadState.NAMES). */
+    fun remap(c: Context): IntArray {
+        val out = IntArray(GamepadState.COUNT) { it }
+        val parts = prefs(c).getString("remap", null)?.split(",") ?: return out
+        if (parts.size == GamepadState.COUNT) {
+            parts.forEachIndexed { i, s ->
+                out[i] = (s.toIntOrNull() ?: i).coerceIn(0, GamepadState.COUNT - 1)
+            }
+        }
+        return out
+    }
+
+    fun setRemap(c: Context, map: IntArray) {
+        prefs(c).edit().putString("remap", map.joinToString(",")).apply()
+    }
 }

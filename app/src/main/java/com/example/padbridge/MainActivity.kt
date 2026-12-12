@@ -7,16 +7,18 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 
@@ -27,16 +29,20 @@ class MainActivity : Activity(), HidBridge.Listener {
     private val pad = GamepadState()
     private var devices: List<BluetoothDevice> = emptyList()
 
+    private lateinit var dot: View
     private lateinit var status: TextView
     private lateinit var profileText: TextView
     private lateinit var controllers: TextView
     private lateinit var live: TextView
     private lateinit var spinner: Spinner
+    private lateinit var padView: PadView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        styleWindow()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(buildUi())
+        setDot(Ui.MUTED)
         if (Build.VERSION.SDK_INT >= 31 &&
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -60,18 +66,19 @@ class MainActivity : Activity(), HidBridge.Listener {
 
     override fun onResume() {
         super.onResume()
+        applySettings()
         if (bridge != null) {
             refreshDevices()
             refreshControllers()
-            applySettings()
         }
     }
 
     private fun applySettings() {
         pad.deadzone = Settings.deadzone(this) / 100f
+        pad.remap = Settings.remap(this)
         val wanted = Settings.profile(this)
         profileText.text = "Profile: ${wanted.label}"
-        if (bridge?.profile != wanted) bridge?.setProfile(wanted)
+        if (bridge != null && bridge?.profile != wanted) bridge?.setProfile(wanted)
     }
 
     override fun onDestroy() {
@@ -81,43 +88,71 @@ class MainActivity : Activity(), HidBridge.Listener {
 
     // ---------- UI ----------
 
-    private fun buildUi(): ScrollView {
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(40, 60, 40, 40)
+    private fun setDot(color: Int) {
+        dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+    }
+
+    private fun buildUi() = screen(page().also { col ->
+        col.put(tv("Pad Bridge", 30f, bold = true))
+        col.put(tv("Any controller → your iPhone or iPad", 14f, Ui.MUTED), top = 2)
+
+        // status
+        val sc = card()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        fun text(s: String) = TextView(this).apply { text = s; textSize = 15f; setPadding(0, 12, 0, 12) }
-        fun button(s: String, f: () -> Unit) = Button(this).apply { text = s; setOnClickListener { f() } }
-
-        col.addView(TextView(this).apply { text = "Pad Bridge"; textSize = 26f })
-        status = text("Starting...")
-        profileText = text("")
-        controllers = text("")
-        live = text("")
-        spinner = Spinner(this)
-
-        col.addView(status)
-        col.addView(profileText)
-        col.addView(button("Settings (controller profile)") {
+        dot = View(this)
+        row.put(dot, width = dp(12), height = dp(12))
+        status = tv("Starting...", 17f, bold = true)
+        row.put(status, left = 12, weight = 1f)
+        sc.put(row)
+        profileText = tv("", 13f, Ui.MUTED)
+        sc.put(profileText, top = 6)
+        val links = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        links.put(button("Button mapping", false) {
+            startActivity(Intent(this, RemapActivity::class.java))
+        }, weight = 1f)
+        links.put(button("Settings", false) {
             startActivity(Intent(this, SettingsActivity::class.java))
-        })
-        col.addView(text("1. Make this phone visible, then pair it from the iPhone/iPad Bluetooth settings:"))
-        col.addView(button("Make discoverable") {
+        }, left = 8, weight = 1f)
+        sc.put(links, top = 14)
+        col.put(sc, top = 20)
+
+        // connect
+        val cc = card()
+        cc.put(tv("Connect", 18f, bold = true))
+        cc.put(tv("1. Make this phone visible, then pair it from the iPhone/iPad Bluetooth settings.", 13f, Ui.MUTED), top = 6)
+        cc.put(button("Make discoverable", false) {
             startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(
                 BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300))
-        })
-        col.addView(text("2. Pick the iDevice here and connect:"))
-        col.addView(spinner)
-        col.addView(button("Refresh paired devices") { refreshDevices() })
-        col.addView(button("Connect") {
+        }, top = 10)
+        cc.put(tv("2. Pick the iDevice and connect.", 13f, Ui.MUTED), top = 14)
+        spinner = Spinner(this).apply {
+            background = rounded(Ui.CARD2, 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        cc.put(spinner, top = 8)
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        btns.put(button("Connect") {
             devices.getOrNull(spinner.selectedItemPosition)?.let { bridge?.connect(it) }
-        })
-        col.addView(button("Disconnect") { bridge?.disconnect() })
-        col.addView(text("Controllers seen by Android:"))
-        col.addView(controllers)
-        col.addView(live)
-        return ScrollView(this).apply { addView(col) }
-    }
+        }, weight = 1f)
+        btns.put(button("Disconnect", false) { bridge?.disconnect() }, left = 8, weight = 1f)
+        cc.put(btns, top = 10)
+        cc.put(button("Refresh paired devices", false) { refreshDevices() }, top = 8)
+        col.put(cc, top = 14)
+
+        // controller
+        val pc = card()
+        pc.put(tv("Controller", 18f, bold = true))
+        padView = PadView(this).also { it.state = pad }
+        pc.put(padView, top = 8)
+        controllers = tv("", 13f, Ui.MUTED)
+        pc.put(controllers, top = 8)
+        live = tv("", 11f, Ui.MUTED).apply { typeface = Typeface.MONOSPACE }
+        pc.put(live, top = 6)
+        col.put(pc, top = 14)
+    })
 
     private fun refreshDevices() {
         devices = bridge?.bondedDevices() ?: emptyList()
@@ -134,8 +169,8 @@ class MainActivity : Activity(), HidBridge.Listener {
                     d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
             }.map { it.name }
         controllers.text = if (names.isEmpty())
-            "None. Plug in (USB/OTG) or pair a controller, then press a button."
-        else names.joinToString("\n")
+            "No controller found. Plug one in (USB/OTG) or pair one, then press a button."
+        else "Detected: " + names.joinToString(", ")
     }
 
     // ---------- Bridge callbacks (may arrive on a worker thread) ----------
@@ -145,6 +180,7 @@ class MainActivity : Activity(), HidBridge.Listener {
     override fun onHostChanged(host: BluetoothDevice?) {
         runOnUiThread {
             status.text = if (host != null) "Connected to ${host.name}" else "Not connected"
+            setDot(if (host != null) Ui.GOOD else Ui.MUTED)
         }
     }
 
@@ -170,6 +206,7 @@ class MainActivity : Activity(), HidBridge.Listener {
 
     private fun push() {
         bridge?.send(pad)
+        padView.invalidate()
         live.text = pad.summary()
     }
 }

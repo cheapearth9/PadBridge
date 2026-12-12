@@ -1,54 +1,45 @@
 package com.example.padbridge
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.TextView
 
 class SettingsActivity : Activity() {
 
+    private val cards = HashMap<HidProfile, LinearLayout>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(40, 60, 40, 40)
-        }
-        fun text(s: String, size: Float = 15f) =
-            TextView(this).apply { text = s; textSize = size; setPadding(0, 12, 0, 12) }
+        styleWindow()
 
-        col.addView(text("Settings", 26f))
-        col.addView(text("Controller profile (what the iPhone/iPad sees)"))
+        val col = page()
+        col.put(tv("Settings", 28f, bold = true))
+        col.put(tv("What the iPhone / iPad sees", 14f, Ui.MUTED), top = 2)
 
-        val info = text("")
-        val group = RadioGroup(this)
-        val current = Settings.profile(this)
         HidProfile.values().forEach { p ->
-            group.addView(RadioButton(this).apply {
-                id = p.ordinal + 1000
-                text = p.label
-                isChecked = p == current
-            })
+            val c = card()
+            c.put(tv(p.label, 17f, bold = true))
+            c.put(tv(p.blurb, 13f, Ui.MUTED), top = 4)
+            c.setOnClickListener { select(p) }
+            cards[p] = c
+            col.put(c, top = 10)
         }
-        info.text = current.blurb
-        group.setOnCheckedChangeListener { _, id ->
-            val p = HidProfile.values()[id - 1000]
-            Settings.setProfile(this, p)
-            info.text = p.blurb
-        }
-        col.addView(group)
-        col.addView(info)
-        col.addView(text(
-            "After changing the profile, remove (Forget) this phone in the iPhone/iPad Bluetooth " +
-                "settings and pair it again, otherwise iOS keeps using the old layout."
-        ))
+        select(Settings.profile(this), save = false)
 
-        val dzLabel = text("Stick deadzone: ${Settings.deadzone(this)}%")
-        col.addView(dzLabel)
-        col.addView(SeekBar(this).apply {
+        col.put(
+            tv(
+                "After changing the profile, Forget this phone in the iPhone/iPad Bluetooth settings " +
+                    "and pair it again, otherwise iOS keeps using the old layout.",
+                13f, Ui.MUTED
+            ), top = 12
+        )
+
+        val dz = card()
+        val dzLabel = tv("Stick deadzone: ${Settings.deadzone(this)}%", 16f, bold = true)
+        dz.put(dzLabel)
+        dz.put(SeekBar(this).apply {
             max = 30
             progress = Settings.deadzone(this@SettingsActivity)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -59,7 +50,18 @@ class SettingsActivity : Activity() {
                 override fun onStartTrackingTouch(s: SeekBar) {}
                 override fun onStopTrackingTouch(s: SeekBar) {}
             })
-        })
-        setContentView(ScrollView(this).apply { addView(col) })
+        }, top = 8)
+        col.put(dz, top = 16)
+
+        col.put(button("Button mapping") {
+            startActivity(Intent(this, RemapActivity::class.java))
+        }, top = 16)
+
+        setContentView(screen(col))
+    }
+
+    private fun select(p: HidProfile, save: Boolean = true) {
+        if (save) Settings.setProfile(this, p)
+        cards.forEach { (k, v) -> v.background = rounded(Ui.CARD, 16, if (k == p) Ui.ACCENT else 0) }
     }
 }

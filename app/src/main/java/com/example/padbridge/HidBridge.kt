@@ -29,6 +29,9 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
         private set
     @Volatile private var registered = false
     @Volatile private var registering = false
+    @Volatile private var okCount = 0
+    @Volatile private var failCount = 0
+    @Volatile private var protocolMode = 1 // 0 = boot, 1 = report
     @Volatile private var pending: HidProfile? = null
 
     @Volatile var host: BluetoothDevice? = null
@@ -70,6 +73,11 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
                 hid?.replyReport(device, type, id, profile.neutralReport())
             else
                 hid?.reportError(device, 2.toByte()) // 2 = HID invalid report ID
+        }
+
+        override fun onSetProtocol(device: BluetoothDevice, p: Byte) {
+            protocolMode = p.toInt()
+            cb.onStatus("Host selected " + (if (p.toInt() == 0) "boot" else "report") + " protocol")
         }
 
         override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray) {
@@ -144,13 +152,40 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
         host?.let { hid?.disconnect(it) }
     }
 
+    private fun sendRaw(data: ByteArray): Boolean {
+        val h = hid ?: return false
+        val d = host ?: return false
+        val id = if (protocolMode == 0 && profile == HidProfile.KEYBOARD) 0 else profile.reportId
+        val ok = h.sendReport(d, id, data)
+        if (ok) okCount++ else failCount++
+        return ok
+    }
+
     /** Sends only when the report changed. */
     fun send(state: GamepadState) {
-        val h = hid ?: return
-        val d = host ?: return
+        if (hid == null || host == null) return
         val data = profile.build(state)
         if (last?.contentEquals(data) == true) return
-        if (h.sendReport(d, profile.reportId, data)) last = data
+        if (sendRaw(data)) last = data
+    }
+
+    fun stats(): String = "reports ok=$okCount failed=$failCount protocol=" +
+        (if (protocolMode == 0) "boot" else "report")
+
+    /** Types "hello" on the iDevice without needing a controller. Keyboard profile only. */
+    fun typeTest() {
+        if (profile != HidProfile.KEYBOARD) { cb.onStatus("Switch to the Keyboard profile first"); return }
+        if (host == null) { cb.onStatus("Connect to the iPhone/iPad first"); return }
+        Thread {
+            for (k in intArrayOf(0x0B, 0x08, 0x0F, 0x0F, 0x12)) { // h e l l o
+                sendRaw(ByteArray(8).also { it[2] = k.toByte() })
+                Thread.sleep(60)
+                sendRaw(ByteArray(8))
+                Thread.sleep(60)
+            }
+            last = null
+            cb.onStatus("Test typed. " + stats())
+        }.start()
     }
 
     fun bondedDevices(): List<BluetoothDevice> =

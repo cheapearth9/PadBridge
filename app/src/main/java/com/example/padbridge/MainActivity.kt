@@ -140,12 +140,14 @@ class MainActivity : Activity(), HidBridge.Listener {
         btns.put(button("Disconnect", false) { bridge?.disconnect() }, left = 8, weight = 1f)
         cc.put(btns, top = 10)
         cc.put(button("Refresh paired devices", false) { refreshDevices() }, top = 8)
+        cc.put(button("Test: type \"hello\" on iPhone", false) { bridge?.typeTest() }, top = 8)
         col.put(cc, top = 14)
 
         // controller
         val pc = card()
         pc.put(tv("Controller", 18f, bold = true))
         padView = PadView(this).also { it.state = pad }
+        pc.put(tv("Keep this screen open: controller input only goes to the iPhone while Pad Bridge is in front.", 12f, Ui.MUTED), top = 6)
         pc.put(padView, top = 8)
         controllers = tv("", 13f, Ui.MUTED)
         pc.put(controllers, top = 8)
@@ -207,6 +209,6 @@ class MainActivity : Activity(), HidBridge.Listener {
     private fun push() {
         bridge?.send(pad)
         padView.invalidate()
-        live.text = pad.summary()
+        live.text = pad.summary() + "\n" + (bridge?.stats() ?: "")
     }
 }

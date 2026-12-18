@@ -29,6 +29,9 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
         private set
     @Volatile private var registered = false
     @Volatile private var registering = false
+    /** The profile whose descriptor Android is advertising right now, or null while (un)registered. */
+    @Volatile var active: HidProfile? = null
+        private set
     @Volatile private var okCount = 0
     @Volatile private var failCount = 0
     @Volatile private var protocolMode = 1 // 0 = boot, 1 = report
@@ -41,6 +44,7 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
             this@HidBridge.registered = registered
             registering = false
+            active = if (registered) profile else null
             if (registered) {
                 val next = pending
                 if (next != null && next != profile) { hid?.unregisterApp(); return }
@@ -107,7 +111,7 @@ class HidBridge(private val ctx: Context, private val cb: Listener) {
             register()
         }
 
-        override fun onServiceDisconnected(profile: Int) { hid = null; host = null; registered = false; registering = false }
+        override fun onServiceDisconnected(profile: Int) { hid = null; host = null; registered = false; registering = false; active = null }
     }
 
     fun start() {

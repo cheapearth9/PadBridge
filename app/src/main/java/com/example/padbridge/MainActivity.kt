@@ -77,8 +77,15 @@ class MainActivity : Activity(), HidBridge.Listener {
         pad.deadzone = Settings.deadzone(this) / 100f
         pad.remap = Settings.remap(this)
         val wanted = Settings.profile(this)
-        profileText.text = "Profile: ${wanted.label}"
         if (bridge != null && bridge?.profile != wanted) bridge?.setProfile(wanted)
+        refreshProfileText()
+    }
+
+    private fun refreshProfileText() {
+        val wanted = Settings.profile(this)
+        val a = bridge?.active
+        profileText.text = if (a == wanted) "Profile: ${wanted.label} (active)"
+        else "Profile: ${wanted.label} (NOT active yet, advertising: ${a?.label ?: "nothing"})"
     }
 
     override fun onDestroy() {
@@ -177,12 +184,13 @@ class MainActivity : Activity(), HidBridge.Listener {
 
     // ---------- Bridge callbacks (may arrive on a worker thread) ----------
 
-    override fun onStatus(msg: String) { runOnUiThread { status.text = msg } }
+    override fun onStatus(msg: String) { runOnUiThread { status.text = msg; refreshProfileText() } }
 
     override fun onHostChanged(host: BluetoothDevice?) {
         runOnUiThread {
             status.text = if (host != null) "Connected to ${host.name}" else "Not connected"
             setDot(if (host != null) Ui.GOOD else Ui.MUTED)
+            refreshProfileText()
         }
     }
 

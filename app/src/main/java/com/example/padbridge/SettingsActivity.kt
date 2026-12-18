@@ -56,6 +56,9 @@ class SettingsActivity : Activity() {
         col.put(button("Button mapping") {
             startActivity(Intent(this, RemapActivity::class.java))
         }, top = 16)
+        col.put(button("Root: Bluetooth ID spoof", false) {
+            startActivity(Intent(this, RootActivity::class.java))
+        }, top = 8)
 
         setContentView(screen(col))
     }

@@ -35,4 +35,10 @@ object Settings {
     fun setRemap(c: Context, map: IntArray) {
         prefs(c).edit().putString("remap", map.joinToString(",")).apply()
     }
+
+    fun rootId(c: Context): Int = prefs(c).getInt("rootId", 0)
+
+    fun setRootId(c: Context, i: Int) {
+        prefs(c).edit().putInt("rootId", i).apply()
+    }
 }

@@ -5,7 +5,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -37,8 +40,20 @@ class MainActivity : Activity(), HidBridge.Listener {
     private lateinit var spinner: Spinner
     private lateinit var padView: PadView
 
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_ON && bridge != null) {
+                bridge?.stop()
+                bridge = HidBridge(this@MainActivity, this@MainActivity).also { it.start() }
+                setDot(Ui.MUTED)
+                status.text = "Bluetooth restarted"
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        registerReceiver(btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         styleWindow()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(buildUi())
@@ -89,6 +104,7 @@ class MainActivity : Activity(), HidBridge.Listener {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(btReceiver) }
         bridge?.stop()
         super.onDestroy()
     }

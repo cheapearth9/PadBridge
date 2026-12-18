@@ -25,5 +25,6 @@
         </activity>
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".RemapActivity" android:exported="false" />
+        <activity android:name=".RootActivity" android:exported="false" />
     </application>
 </manifest>

@@ -41,4 +41,15 @@ object Settings {
     fun setRootId(c: Context, i: Int) {
         prefs(c).edit().putInt("rootId", i).apply()
     }
+
+    /** 4-digit PIN for the Wi-Fi host, generated once. */
+    fun hostPin(c: Context): Int {
+        val p = prefs(c)
+        var v = p.getInt("hostPin", 0)
+        if (v == 0) {
+            v = (1000..9999).random()
+            p.edit().putInt("hostPin", v).apply()
+        }
+        return v
+    }
 }

@@ -1,0 +1,30 @@
+name: PadBridgeClient
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  PadBridgeClient:
+    type: application
+    platform: iOS
+    sources:
+      - PadBridgeClient
+    info:
+      path: PadBridgeClient/Info.plist
+      properties:
+        CFBundleDisplayName: Pad Bridge
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Pad Bridge connects to your Android phone on the local network to receive controller input.
+        NSBonjourServices:
+          - _padbridge._udp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.padbridgeclient
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"

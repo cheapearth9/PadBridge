@@ -21,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
@@ -39,6 +40,9 @@ class MainActivity : Activity(), HidBridge.Listener {
     private lateinit var live: TextView
     private lateinit var spinner: Spinner
     private lateinit var padView: PadView
+    private lateinit var netText: TextView
+    private lateinit var netBtn: Button
+    private var net: NetHost? = null
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -105,6 +109,7 @@ class MainActivity : Activity(), HidBridge.Listener {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(btReceiver) }
+        net?.stop()
         bridge?.stop()
         super.onDestroy()
     }
@@ -166,6 +171,16 @@ class MainActivity : Activity(), HidBridge.Listener {
         cc.put(button("Test: type \"hello\" on iPhone", false) { bridge?.typeTest() }, top = 8)
         col.put(cc, top = 14)
 
+        // wi-fi host
+        val nc = card()
+        nc.put(tv("Wi-Fi host (iOS client)", 18f, bold = true))
+        nc.put(tv("Streams the controller to the Pad Bridge iOS app over Wi-Fi or a hotspot. No Bluetooth pairing needed.", 13f, Ui.MUTED), top = 6)
+        netText = tv("Not running", 14f)
+        nc.put(netText, top = 10)
+        netBtn = button("Start Wi-Fi host") { toggleNet() }
+        nc.put(netBtn, top = 10)
+        col.put(nc, top = 14)
+
         // controller
         val pc = card()
         pc.put(tv("Controller", 18f, bold = true))
@@ -178,6 +193,22 @@ class MainActivity : Activity(), HidBridge.Listener {
         pc.put(live, top = 6)
         col.put(pc, top = 14)
     })
+
+    private fun toggleNet() {
+        val running = net
+        if (running != null) {
+            running.stop()
+            net = null
+            netText.text = "Not running"
+            netBtn.text = "Start Wi-Fi host"
+            return
+        }
+        val h = NetHost(this, Settings.hostPin(this)) { msg -> runOnUiThread { netText.text = msg } }
+        val err = h.start()
+        if (err != null) { netText.text = err; return }
+        net = h
+        netBtn.text = "Stop Wi-Fi host"
+    }
 
     private fun refreshDevices() {
         devices = bridge?.bondedDevices() ?: emptyList()
@@ -232,6 +263,7 @@ class MainActivity : Activity(), HidBridge.Listener {
 
     private fun push() {
         bridge?.send(pad)
+        net?.publish(pad)
         padView.invalidate()
         live.text = pad.summary() + "\n" + (bridge?.stats() ?: "")
     }

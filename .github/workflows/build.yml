@@ -3,6 +3,7 @@ name: Build and Release APK
 on:
   push:
     branches: [main]
+    paths-ignore: ['ios/**', '.github/workflows/ios.yml', 'PROTOCOL.md']
   pull_request:
   workflow_dispatch:
 

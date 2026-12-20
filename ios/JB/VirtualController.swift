@@ -1,0 +1,129 @@
+#if PB_JAILBREAK
+import Foundation
+import SwiftUI
+
+/// Creates a system-wide virtual HID gamepad through the private IOHIDUserDevice API.
+/// Only works when the app is installed with the entitlements in JB/entitlements.plist
+/// (jailbreak, or TrollStore). Symbols are looked up at runtime, so the app still launches without them.
+final class VirtualHID {
+    static let shared = VirtualHID()
+
+    private typealias CreateFn = @convention(c) (UnsafeRawPointer?, UnsafeRawPointer) -> UnsafeMutableRawPointer?
+    private typealias ReportFn = @convention(c) (UnsafeRawPointer, UnsafePointer<UInt8>, CFIndex) -> Int32
+
+    private var device: UnsafeMutableRawPointer?
+    private var report: ReportFn?
+
+    var isRunning: Bool { device != nil }
+
+    /// Returns "ok" or a message describing what failed.
+    func start() -> String {
+        if device != nil { return "ok" }
+        guard let lib = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW) else {
+            return "Could not load IOKit"
+        }
+        guard let c = dlsym(lib, "IOHIDUserDeviceCreate"), let r = dlsym(lib, "IOHIDUserDeviceHandleReport") else {
+            return "IOHIDUserDevice functions not found on this iOS version"
+        }
+        let create = unsafeBitCast(c, to: CreateFn.self)
+        report = unsafeBitCast(r, to: ReportFn.self)
+
+        let props: [String: Any] = [
+            "ReportDescriptor": Data(xboxReportDescriptor),
+            "VendorID": 0x045E,
+            "ProductID": 0x02FD,
+            "Product": "Xbox Wireless Controller",
+            "Manufacturer": "Microsoft",
+            "Transport": "Bluetooth",
+            "VirtualDevice": true,
+        ]
+        let dict = props as CFDictionary
+        guard let dev = create(nil, UnsafeRawPointer(Unmanaged.passUnretained(dict).toOpaque())) else {
+            return "IOHIDUserDeviceCreate failed (missing entitlements? install with TrollStore or on a jailbreak)"
+        }
+        device = dev
+        return "ok"
+    }
+
+    func stop() {
+        if let d = device {
+            CFRelease(unsafeBitCast(d, to: CFTypeRef.self))
+        }
+        device = nil
+    }
+
+    func send(_ bytes: [UInt8]) {
+        guard let d = device, let fn = report else { return }
+        bytes.withUnsafeBufferPointer { p in
+            if let base = p.baseAddress {
+                _ = fn(UnsafeRawPointer(d), base, bytes.count)
+            }
+        }
+    }
+}
+
+enum HIDReports {
+    // canonical button bit -> Xbox One S button bit
+    private static let xboxButtons: [(Int, Int)] = [
+        (0, 0), (1, 1), (2, 3), (3, 4), (4, 6), (5, 7), (8, 10), (9, 11), (12, 12), (10, 13), (11, 14),
+    ]
+
+    /// Xbox One S Bluetooth layout, 16 bytes behind report ID 1.
+    static func xbox(_ s: PadState) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: 17)
+        out[0] = 1
+        func put16(_ off: Int, _ v: Int) {
+            let c = max(0, min(65535, v))
+            out[1 + off] = UInt8(c & 0xFF)
+            out[2 + off] = UInt8((c >> 8) & 0xFF)
+        }
+        func axis(_ v: Int16) -> Int { Int((Double(v) / 32767.0 + 1.0) * 32767.5) }
+        put16(0, axis(s.lx))
+        put16(2, axis(s.ly))
+        put16(4, axis(s.rx))
+        put16(6, axis(s.ry))
+        put16(8, Int(Double(s.lt) / 255.0 * 1023.0))
+        put16(10, Int(Double(s.rt) / 255.0 * 1023.0))
+        out[1 + 12] = s.hat >= 8 ? 0 : s.hat + 1
+        var b = 0
+        for (from, to) in xboxButtons where s.pressed(from) { b |= 1 << to }
+        put16(13, b)
+        return out
+    }
+}
+
+struct JBSection: View {
+    @ObservedObject var client: PadClient
+    @State private var enabled = false
+    @State private var result = "Off"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("System-wide controller").font(.headline)
+            Text("Jailbreak / TrollStore build. Creates a virtual Xbox controller that every app can see.")
+                .font(.footnote).foregroundColor(.secondary)
+            Toggle("Virtual controller", isOn: $enabled)
+                .onChange(of: enabled) { on in
+                    if on {
+                        let r = VirtualHID.shared.start()
+                        result = r
+                        if r == "ok" {
+                            client.onState = { VirtualHID.shared.send(HIDReports.xbox($0)) }
+                        } else {
+                            enabled = false
+                        }
+                    } else {
+                        client.onState = nil
+                        VirtualHID.shared.stop()
+                        result = "Off"
+                    }
+                }
+            Text(result).font(.footnote).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(Color(.secondarySystemBackground))
+        .cornerRadius(16)
+    }
+}
+#endif

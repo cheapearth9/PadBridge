@@ -8,3 +8,5 @@ ios/build/
 ios/*.xcodeproj
 ios/Payload/
 *.ipa
+ios/out/
+ios/Plists/

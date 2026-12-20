@@ -14,6 +14,9 @@ struct ContentView: View {
                 VStack(spacing: 16) {
                     statusCard
                     connectCard
+                    #if PB_JAILBREAK
+                    JBSection(client: client)
+                    #endif
                     PadPreview(state: client.state)
                         .frame(height: 220)
                         .padding(12)

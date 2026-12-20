@@ -15,14 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install tools
+        run: brew install xcodegen ldid
 
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
 
-      - name: Build (unsigned)
+      - name: Build normal app (unsigned)
         working-directory: ios
         run: |
           xcodebuild -project PadBridgeClient.xcodeproj -scheme PadBridgeClient \
@@ -31,26 +31,55 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
 
-      - name: Package IPA
+      - name: Build jailbreak app (unsigned)
         working-directory: ios
         run: |
-          mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/PadBridgeClient.app Payload/
-          zip -qr PadBridgeClient-build${{ github.run_number }}.ipa Payload
+          xcodebuild -project PadBridgeClient.xcodeproj -scheme PadBridgeJB \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Build LiveContainer tweak
+        working-directory: ios/tweak
+        run: |
+          clang -dynamiclib -arch arm64 -fobjc-arc -O2 \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -miphoneos-version-min=15.0 \
+            -framework Foundation -framework GameController \
+            -install_name @rpath/PadBridgeTweak.dylib \
+            PadBridgeTweak.m -o PadBridgeTweak.dylib
+          codesign -f -s - PadBridgeTweak.dylib
+
+      - name: Package IPAs
+        working-directory: ios
+        run: |
+          mkdir -p out/normal/Payload out/jb/Payload
+          cp -R build/Build/Products/Release-iphoneos/PadBridgeClient.app out/normal/Payload/
+          cp -R build/Build/Products/Release-iphoneos/PadBridgeJB.app out/jb/Payload/
+          ldid -SJB/entitlements.plist out/jb/Payload/PadBridgeJB.app/PadBridgeJB
+          (cd out/normal && zip -qr ../PadBridgeClient-build${{ github.run_number }}.ipa Payload)
+          (cd out/jb && zip -qr ../PadBridgeJB-build${{ github.run_number }}.ipa Payload)
+          cp tweak/PadBridgeTweak.dylib out/PadBridgeTweak.dylib
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PadBridgeClient-ipa
-          path: ios/PadBridgeClient-build${{ github.run_number }}.ipa
+          name: PadBridge-ios
+          path: |
+            ios/out/*.ipa
+            ios/out/PadBridgeTweak.dylib
 
+      # One release holds the normal IPA, the jailbreak IPA and the LiveContainer tweak.
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ios-build-${{ github.run_number }}
-          name: Pad Bridge iOS client build ${{ github.run_number }}
+          name: Pad Bridge iOS build ${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           prerelease: false
           draft: false
           make_latest: false
-          files: ios/PadBridgeClient-build${{ github.run_number }}.ipa
+          files: |
+            ios/out/PadBridgeClient-build${{ github.run_number }}.ipa
+            ios/out/PadBridgeJB-build${{ github.run_number }}.ipa
+            ios/out/PadBridgeTweak.dylib

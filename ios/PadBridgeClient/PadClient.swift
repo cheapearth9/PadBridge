@@ -8,6 +8,8 @@ final class PadClient: ObservableObject {
     @Published var state = PadState()
     @Published var packetsPerSecond = 0
     @Published var live = false
+    /// Called on the main queue with every newer state (used by the jailbreak build).
+    var onState: ((PadState) -> Void)?
 
     private var browser: NWBrowser?
     private var conn: NWConnection?
@@ -113,6 +115,7 @@ final class PadClient: ObservableObject {
                 if isNewer {
                     self.lastSeq = parsed.seq
                     self.state = parsed.state
+                    self.onState?(parsed.state)
                     self.count += 1
                 }
                 if !self.live {

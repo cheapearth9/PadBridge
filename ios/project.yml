@@ -10,7 +10,7 @@ targets:
     sources:
       - PadBridgeClient
     info:
-      path: PadBridgeClient/Info.plist
+      path: Plists/Info.plist
       properties:
         CFBundleDisplayName: Pad Bridge
         UILaunchScreen: {}
@@ -28,3 +28,31 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
+
+  PadBridgeJB:
+    type: application
+    platform: iOS
+    sources:
+      - PadBridgeClient
+      - JB
+    info:
+      path: Plists/InfoJB.plist
+      properties:
+        CFBundleDisplayName: Pad Bridge JB
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Pad Bridge connects to your Android phone on the local network to receive controller input.
+        NSBonjourServices:
+          - _padbridge._udp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.padbridgeclient.jb
+        PRODUCT_NAME: PadBridgeJB
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PB_JAILBREAK"

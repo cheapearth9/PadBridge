@@ -45,7 +45,7 @@ jobs:
         run: |
           clang -dynamiclib -arch arm64 -fobjc-arc -O2 \
             -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -miphoneos-version-min=15.0 \
-            -framework Foundation -framework UIKit -framework GameController \
+            -framework Foundation -framework CoreGraphics -framework QuartzCore -framework UIKit -framework GameController \
             -install_name @rpath/PadBridgeTweak.dylib \
             PadBridgeTweak.m -o PadBridgeTweak.dylib
           # ship unsigned: LiveContainer signs tweaks itself with your certificate

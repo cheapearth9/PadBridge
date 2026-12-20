@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.hardware.input.InputManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -44,6 +45,12 @@ class MainActivity : Activity(), HidBridge.Listener {
     private lateinit var netBtn: Button
     private var net: NetHost? = null
 
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) { runOnUiThread { refreshControllers() } }
+        override fun onInputDeviceRemoved(id: Int) { runOnUiThread { refreshControllers() } }
+        override fun onInputDeviceChanged(id: Int) { runOnUiThread { refreshControllers() } }
+    }
+
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_ON && bridge != null) {
@@ -61,6 +68,7 @@ class MainActivity : Activity(), HidBridge.Listener {
         styleWindow()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(buildUi())
+        (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, null)
         setDot(Ui.MUTED)
         if (Build.VERSION.SDK_INT >= 31 &&
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
@@ -109,6 +117,7 @@ class MainActivity : Activity(), HidBridge.Listener {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(btReceiver) }
+        runCatching { (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener) }
         net?.stop()
         bridge?.stop()
         super.onDestroy()

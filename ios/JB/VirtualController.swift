@@ -46,9 +46,7 @@ final class VirtualHID {
     }
 
     func stop() {
-        if let d = device {
-            CFRelease(unsafeBitCast(d, to: CFTypeRef.self))
-        }
+        // The IOHIDUserDevice is intentionally leaked on stop (no CFRelease in Swift); it is tiny.
         device = nil
     }
 

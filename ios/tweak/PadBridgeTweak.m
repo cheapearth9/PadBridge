@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 #import <GameController/GameController.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #include <sys/socket.h>
@@ -208,6 +209,9 @@ static void pb_readConfig(void) {
     pb_log(@"config: host=%@ pin=%d", pb_host ?: @"(auto)", pb_pin);
 }
 
+static volatile time_t pb_lastData;
+@class PBBrowser;
+static PBBrowser *pb_browser;
 static void pb_resolveHost(void) {
     struct addrinfo hints, *res = NULL;
     memset(&hints, 0, sizeof(hints));
@@ -263,8 +267,6 @@ static void pb_resolveHost(void) {
 }
 @end
 
-static PBBrowser *pb_browser;
-
 // ---------------------------------------------------------------- network thread
 
 static void *pb_net(void *arg) {
@@ -309,6 +311,7 @@ static void *pb_net(void *arg) {
                     packets++;
                 }
                 lastData = now;
+                pb_lastData = now;
             }
             if (now - lastData > 5) {
                 dispatch_async(dispatch_get_main_queue(), ^{ pb_setPresent(NO); });
@@ -327,6 +330,238 @@ static void *pb_net(void *arg) {
         close(fd);
     }
     return NULL;
+}
+
+
+// ---------------------------------------------------------------- settings + floating bubble UI
+
+static void pb_saveConfig(void) {
+    NSString *path = [pb_docs() stringByAppendingPathComponent:@"padbridge.txt"];
+    NSString *txt = [NSString stringWithFormat:@"# Pad Bridge tweak config (also editable from the in-game bubble)\nhost=%@\npin=%d\n", pb_host ?: @"", pb_pin];
+    [txt writeToFile:path atomically:NO encoding:NSUTF8StringEncoding error:nil];
+}
+
+static void pb_connectWith(NSString *host, int pin) {
+    pb_host = host.length ? host : nil;
+    pb_pin = pin;
+    pb_saveConfig();
+    @synchronized (pb_lock) { pb_addr = nil; }
+    pb_setPresent(NO);
+    pb_lastData = 0;
+    if (pb_host.length) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ pb_resolveHost(); });
+    } else {
+        if (!pb_browser) pb_browser = [[PBBrowser alloc] init];
+        [pb_browser start];
+    }
+}
+
+static NSString *pb_statusText(void) {
+    NSData *a; @synchronized (pb_lock) { a = pb_addr; }
+    if (pb_present) return @"Connected";
+    if (!a) return pb_host.length ? @"Resolving host..." : @"Searching (enter the phone IP)";
+    return @"Waiting for data (check PIN / Wi-Fi host on)";
+}
+
+@interface PBWindow : UIWindow
+@end
+@implementation PBWindow
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
+    UIView *v = [super hitTest:p withEvent:e];
+    return (v == self || v == self.rootViewController.view) ? nil : v;
+}
+@end
+
+@interface PBUI : UIViewController <UITextFieldDelegate>
+@property (nonatomic, strong) UIButton *bubble;
+@property (nonatomic, strong) UIView *panel;
+@property (nonatomic, strong) UILabel *status;
+@property (nonatomic, strong) UITextField *hostField, *pinField;
+@property (nonatomic, assign) BOOL hidden_;
+@property (nonatomic, strong) NSTimer *timer;
+@property (nonatomic, weak) UIWindow *prevKey;
+@end
+
+static PBWindow *pb_window;
+static PBUI *pb_ui;
+
+@implementation PBUI
+- (void)loadView {
+    UIView *v = [[UIView alloc] init];
+    v.backgroundColor = UIColor.clearColor;
+    self.view = v;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    CGRect b = self.view.bounds;
+
+    self.bubble = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.bubble.frame = CGRectMake(b.size.width - 70, b.size.height * 0.35, 48, 48);
+    self.bubble.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.75];
+    self.bubble.layer.cornerRadius = 24;
+    self.bubble.layer.borderWidth = 2;
+    self.bubble.layer.borderColor = UIColor.grayColor.CGColor;
+    [self.bubble setTitle:@"\U0001F3AE" forState:UIControlStateNormal];
+    [self.bubble addTarget:self action:@selector(tapBubble) forControlEvents:UIControlEventTouchUpInside];
+    [self.bubble addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
+    [self.view addSubview:self.bubble];
+
+    UIView *p = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 290, 232)];
+    p.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.96];
+    p.layer.cornerRadius = 16;
+    p.hidden = YES;
+    self.panel = p;
+    [self.view addSubview:p];
+
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(16, 10, 258, 22)];
+    t.text = @"Pad Bridge";
+    t.textColor = UIColor.whiteColor;
+    t.font = [UIFont boldSystemFontOfSize:17];
+    [p addSubview:t];
+
+    self.status = [[UILabel alloc] initWithFrame:CGRectMake(16, 34, 258, 34)];
+    self.status.numberOfLines = 2;
+    self.status.font = [UIFont systemFontOfSize:13];
+    self.status.textColor = UIColor.lightGrayColor;
+    [p addSubview:self.status];
+
+    self.hostField = [self field:CGRectMake(16, 74, 258, 36) placeholder:@"Android phone IP (e.g. 192.168.1.20)"];
+    self.hostField.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+    self.hostField.text = pb_host;
+    self.pinField = [self field:CGRectMake(16, 116, 258, 36) placeholder:@"PIN (4 digits)"];
+    self.pinField.keyboardType = UIKeyboardTypeNumberPad;
+    self.pinField.text = pb_pin ? [NSString stringWithFormat:@"%d", pb_pin] : @"";
+
+    UIButton *c = [self button:@"Connect" x:16 w:258 y:160 color:[UIColor colorWithRed:0.2 green:0.55 blue:0.95 alpha:1] action:@selector(doConnect)];
+    UIButton *h = [self button:@"Hide" x:16 w:123 y:196 color:[UIColor colorWithWhite:0.3 alpha:1] action:@selector(doHide)];
+    UIButton *d = [self button:@"Dismiss" x:151 w:123 y:196 color:[UIColor colorWithRed:0.75 green:0.25 blue:0.25 alpha:1] action:@selector(doDismiss)];
+    [p addSubview:c]; [p addSubview:h]; [p addSubview:d];
+
+    self.timer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { [self refresh]; }];
+    [self refresh];
+}
+- (UITextField *)field:(CGRect)f placeholder:(NSString *)ph {
+    UITextField *x = [[UITextField alloc] initWithFrame:f];
+    x.backgroundColor = [UIColor colorWithWhite:0.18 alpha:1];
+    x.textColor = UIColor.whiteColor;
+    x.layer.cornerRadius = 8;
+    x.attributedPlaceholder = [[NSAttributedString alloc] initWithString:ph attributes:@{NSForegroundColorAttributeName: UIColor.grayColor}];
+    x.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+    x.leftViewMode = UITextFieldViewModeAlways;
+    x.autocorrectionType = UITextAutocorrectionTypeNo;
+    x.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    x.delegate = self;
+    [self.panel addSubview:x];
+    return x;
+}
+- (UIButton *)button:(NSString *)t x:(CGFloat)x w:(CGFloat)w y:(CGFloat)y color:(UIColor *)c action:(SEL)a {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    b.frame = CGRectMake(x, y, w, 34);
+    b.backgroundColor = c;
+    b.layer.cornerRadius = 8;
+    [b setTitle:t forState:UIControlStateNormal];
+    [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [b addTarget:self action:a forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+- (void)refresh {
+    self.status.text = pb_statusText();
+    self.bubble.layer.borderColor = (pb_present ? UIColor.greenColor : UIColor.grayColor).CGColor;
+}
+- (BOOL)textFieldShouldReturn:(UITextField *)f { [f resignFirstResponder]; return YES; }
+- (void)drag:(UIPanGestureRecognizer *)g {
+    CGPoint t = [g translationInView:self.view];
+    CGPoint c = CGPointMake(self.bubble.center.x + t.x, self.bubble.center.y + t.y);
+    CGSize s = self.view.bounds.size;
+    c.x = MAX(24, MIN(s.width - 24, c.x));
+    c.y = MAX(24, MIN(s.height - 24, c.y));
+    self.bubble.center = c;
+    [g setTranslation:CGPointZero inView:self.view];
+    if (self.panel.hidden == NO) [self placePanel];
+}
+- (void)placePanel {
+    CGSize s = self.view.bounds.size;
+    CGFloat x = MAX(8, MIN(s.width - 298, self.bubble.center.x - 145));
+    CGFloat y = self.bubble.center.y + 32;
+    if (y + 232 > s.height - 8) y = self.bubble.center.y - 32 - 232;
+    self.panel.frame = CGRectMake(x, MAX(8, y), 290, 232);
+}
+- (void)tapBubble {
+    if (self.hidden_) { [self setHiddenTab:NO]; return; }
+    if (self.panel.hidden) {
+        self.hostField.text = pb_host;
+        self.pinField.text = pb_pin ? [NSString stringWithFormat:@"%d", pb_pin] : @"";
+        [self placePanel];
+        self.panel.hidden = NO;
+        self.prevKey = nil;
+        for (UIWindow *w in UIApplication.sharedApplication.windows) if (w.isKeyWindow && w != pb_window) self.prevKey = w;
+        [pb_window makeKeyWindow];
+    } else {
+        [self closePanel];
+    }
+}
+- (void)closePanel {
+    [self.view endEditing:YES];
+    self.panel.hidden = YES;
+    [self.prevKey makeKeyWindow];
+}
+- (void)doConnect {
+    [self.view endEditing:YES];
+    NSString *h = [self.hostField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    pb_connectWith(h, self.pinField.text.intValue);
+    [self closePanel];
+}
+- (void)setHiddenTab:(BOOL)hide {
+    self.hidden_ = hide;
+    CGSize s = self.view.bounds.size;
+    if (hide) {
+        BOOL left = self.bubble.center.x < s.width / 2;
+        [UIView animateWithDuration:0.2 animations:^{
+            self.bubble.bounds = CGRectMake(0, 0, 14, 60);
+            self.bubble.center = CGPointMake(left ? 7 : s.width - 7, self.bubble.center.y);
+            self.bubble.layer.cornerRadius = 7;
+            self.bubble.alpha = 0.35;
+            self.bubble.titleLabel.alpha = 0;
+        }];
+    } else {
+        BOOL left = self.bubble.center.x < s.width / 2;
+        [UIView animateWithDuration:0.2 animations:^{
+            self.bubble.bounds = CGRectMake(0, 0, 48, 48);
+            self.bubble.center = CGPointMake(left ? 34 : s.width - 34, self.bubble.center.y);
+            self.bubble.layer.cornerRadius = 24;
+            self.bubble.alpha = 1;
+            self.bubble.titleLabel.alpha = 1;
+        }];
+    }
+}
+- (void)doHide { [self closePanel]; [self setHiddenTab:YES]; }
+- (void)doDismiss {
+    [self closePanel];
+    [self.timer invalidate];
+    pb_window.hidden = YES;
+    pb_window = nil;
+    pb_ui = nil;
+    pb_log(@"bubble dismissed until the app is relaunched");
+}
+@end
+
+static void pb_showBubble(int attempt) {
+    if (pb_window) return;
+    UIWindowScene *scene = nil;
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+        if ([sc isKindOfClass:[UIWindowScene class]] && sc.activationState == UISceneActivationStateForegroundActive) { scene = (UIWindowScene *)sc; break; }
+    }
+    if (!scene && attempt < 30) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ pb_showBubble(attempt + 1); });
+        return;
+    }
+    pb_window = scene ? [[PBWindow alloc] initWithWindowScene:scene] : [[PBWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    pb_window.windowLevel = UIWindowLevelAlert + 1000;
+    pb_window.backgroundColor = UIColor.clearColor;
+    pb_ui = [[PBUI alloc] init];
+    pb_window.rootViewController = pb_ui;
+    pb_window.hidden = NO;
+    pb_log(@"bubble shown (scene=%@)", scene ? @"yes" : @"no");
 }
 
 // ---------------------------------------------------------------- entry point
@@ -348,5 +583,6 @@ __attribute__((constructor)) static void pb_init(void) {
         }
         pthread_t t;
         pthread_create(&t, NULL, pb_net, NULL);
+        pb_showBubble(0);
     });
 }

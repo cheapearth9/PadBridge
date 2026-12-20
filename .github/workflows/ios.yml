@@ -48,7 +48,9 @@ jobs:
             -framework Foundation -framework GameController \
             -install_name @rpath/PadBridgeTweak.dylib \
             PadBridgeTweak.m -o PadBridgeTweak.dylib
-          codesign -f -s - PadBridgeTweak.dylib
+          # ship unsigned: LiveContainer signs tweaks itself with your certificate
+          codesign --remove-signature PadBridgeTweak.dylib
+          file PadBridgeTweak.dylib; otool -l PadBridgeTweak.dylib | grep -c LC_CODE_SIGNATURE || true
 
       - name: Package IPAs
         working-directory: ios

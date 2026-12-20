@@ -59,6 +59,7 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/PadBridgeClient.app out/normal/Payload/
           cp -R build/Build/Products/Release-iphoneos/PadBridgeJB.app out/jb/Payload/
           ldid -SJB/entitlements.plist out/jb/Payload/PadBridgeJB.app/PadBridgeJB
+          ldid -e out/jb/Payload/PadBridgeJB.app/PadBridgeJB | head -30
           (cd out/normal && zip -qr ../PadBridgeClient-build${{ github.run_number }}.ipa Payload)
           (cd out/jb && zip -qr ../PadBridgeJB-build${{ github.run_number }}.ipa Payload)
           cp tweak/PadBridgeTweak.dylib out/PadBridgeTweak.dylib

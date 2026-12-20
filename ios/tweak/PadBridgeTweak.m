@@ -549,9 +549,12 @@ static void pb_showBubble(int attempt) {
     if (pb_window) return;
     UIWindowScene *scene = nil;
     for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
-        if ([sc isKindOfClass:[UIWindowScene class]] && sc.activationState == UISceneActivationStateForegroundActive) { scene = (UIWindowScene *)sc; break; }
+        if (![sc isKindOfClass:[UIWindowScene class]]) continue;
+        if (sc.activationState == UISceneActivationStateForegroundActive) { scene = (UIWindowScene *)sc; break; }
+        if (!scene) scene = (UIWindowScene *)sc;
     }
-    if (!scene && attempt < 30) {
+    if (attempt % 5 == 0) pb_log(@"bubble attempt %d, scene=%@", attempt, scene ? @"found" : @"none");
+    if ((!scene || scene.activationState != UISceneActivationStateForegroundActive) && attempt < 20) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ pb_showBubble(attempt + 1); });
         return;
     }
@@ -574,6 +577,7 @@ __attribute__((constructor)) static void pb_init(void) {
     pb_readConfig();
 
     dispatch_async(dispatch_get_main_queue(), ^{
+        pb_showBubble(0);
         pb_makeController();
         if (pb_host.length) {
             pb_resolveHost();
@@ -583,6 +587,5 @@ __attribute__((constructor)) static void pb_init(void) {
         }
         pthread_t t;
         pthread_create(&t, NULL, pb_net, NULL);
-        pb_showBubble(0);
     });
 }

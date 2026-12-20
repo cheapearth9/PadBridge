@@ -22,10 +22,18 @@ final class VirtualHID {
         guard let lib = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW) else {
             return "Could not load IOKit"
         }
-        guard let c = dlsym(lib, "IOHIDUserDeviceCreate"), let r = dlsym(lib, "IOHIDUserDeviceHandleReport") else {
-            return "IOHIDUserDevice functions not found on this iOS version"
+        guard let r = dlsym(lib, "IOHIDUserDeviceHandleReport") else {
+            return "IOHIDUserDeviceHandleReport not found on this iOS version"
         }
-        let create = unsafeBitCast(c, to: CreateFn.self)
+        let withProps = dlsym(lib, "IOHIDUserDeviceCreateWithProperties")
+        let plain = dlsym(lib, "IOHIDUserDeviceCreate")
+        if withProps == nil && plain == nil { return "No IOHIDUserDevice create function found" }
+        typealias CreateWithPropsFn = @convention(c) (UnsafeRawPointer?, UnsafeRawPointer, UInt64) -> UnsafeMutableRawPointer?
+        let create: (UnsafeRawPointer?, UnsafeRawPointer) -> UnsafeMutableRawPointer? = { alloc, dict in
+            if let w = withProps, let d = unsafeBitCast(w, to: CreateWithPropsFn.self)(alloc, dict, 0) { return d }
+            if let c = plain { return unsafeBitCast(c, to: CreateFn.self)(alloc, dict) }
+            return nil
+        }
         report = unsafeBitCast(r, to: ReportFn.self)
 
         let props: [String: Any] = [
@@ -39,7 +47,7 @@ final class VirtualHID {
         ]
         let dict = props as CFDictionary
         guard let dev = create(nil, UnsafeRawPointer(Unmanaged.passUnretained(dict).toOpaque())) else {
-            return "IOHIDUserDeviceCreate failed (missing entitlements? install with TrollStore or on a jailbreak)"
+            return "Creating the virtual device failed. The app probably lacks the com.apple.developer.hid.virtual.device entitlement (functions found: \(withProps != nil ? "WithProperties " : "")\(plain != nil ? "Create" : "")). Reinstall it with TrollStore."
         }
         device = dev
         return "ok"
@@ -94,6 +102,7 @@ struct JBSection: View {
     @ObservedObject var client: PadClient
     @State private var enabled = false
     @State private var result = "Off"
+    @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -102,12 +111,14 @@ struct JBSection: View {
                 .font(.footnote).foregroundColor(.secondary)
             Toggle("Virtual controller", isOn: $enabled)
                 .onChange(of: enabled) { on in
+                    if failed { failed = false; return } // revert after a failed start: keep the error text
                     if on {
                         let r = VirtualHID.shared.start()
                         result = r
                         if r == "ok" {
                             client.onState = { VirtualHID.shared.send(HIDReports.xbox($0)) }
                         } else {
+                            failed = true
                             enabled = false
                         }
                     } else {
@@ -116,7 +127,7 @@ struct JBSection: View {
                         result = "Off"
                     }
                 }
-            Text(result).font(.footnote).foregroundColor(.secondary)
+            Text(result).font(.footnote).foregroundColor(failed || result != "Off" && result != "ok" ? .red : .secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()

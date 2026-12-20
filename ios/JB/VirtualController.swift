@@ -36,21 +36,46 @@ final class VirtualHID {
         }
         report = unsafeBitCast(r, to: ReportFn.self)
 
-        let props: [String: Any] = [
-            "ReportDescriptor": Data(xboxReportDescriptor),
-            "VendorID": 0x045E,
-            "ProductID": 0x02FD,
-            "Product": "Xbox Wireless Controller",
-            "Manufacturer": "Microsoft",
-            "Transport": "Bluetooth",
-            "VirtualDevice": true,
+        let variants: [[String: Any]] = [
+            [
+                "ReportDescriptor": Data(xboxReportDescriptor),
+                "VendorID": 0x045E, "ProductID": 0x02FD,
+                "Product": "Xbox Wireless Controller", "Manufacturer": "Microsoft",
+                "Transport": "Bluetooth", "VirtualDevice": true,
+            ],
+            [
+                "ReportDescriptor": Data(xboxReportDescriptor),
+                "VendorID": 0x045E, "ProductID": 0x02FD,
+                "Product": "Xbox Wireless Controller",
+            ],
+            [
+                "ReportDescriptor": Data(xboxReportDescriptor),
+            ],
         ]
-        let dict = props as CFDictionary
-        guard let dev = create(nil, UnsafeRawPointer(Unmanaged.passUnretained(dict).toOpaque())) else {
-            return "Creating the virtual device failed. The app probably lacks the com.apple.developer.hid.virtual.device entitlement (functions found: \(withProps != nil ? "WithProperties " : "")\(plain != nil ? "Create" : "")). Reinstall it with TrollStore."
+        var created: UnsafeMutableRawPointer?
+        var tried = 0
+        for v in variants {
+            tried += 1
+            let dict = v as CFDictionary
+            if let d = create(nil, UnsafeRawPointer(Unmanaged.passUnretained(dict).toOpaque())) { created = d; break }
+        }
+        guard let dev = created else {
+            return "Creating the virtual device failed after \(tried) attempts. Entitlement com.apple.developer.hid.virtual.device in this process: \(Self.entitlementState()). Functions: \(withProps != nil ? "WithProperties " : "")\(plain != nil ? "Create" : "")."
         }
         device = dev
         return "ok"
+    }
+
+    /// Asks the OS whether this process actually holds the HID virtual-device entitlement.
+    static func entitlementState() -> String {
+        guard let sec = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW),
+              let f1 = dlsym(sec, "SecTaskCreateFromSelf"),
+              let f2 = dlsym(sec, "SecTaskCopyValueForEntitlement") else { return "unknown (Security symbols missing)" }
+        typealias F1 = @convention(c) (CFAllocator?) -> CFTypeRef?
+        typealias F2 = @convention(c) (CFTypeRef, CFString, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> CFTypeRef?
+        guard let task = unsafeBitCast(f1, to: F1.self)(nil) else { return "unknown (no task)" }
+        let v = unsafeBitCast(f2, to: F2.self)(task, "com.apple.developer.hid.virtual.device" as CFString, nil)
+        return v == nil ? "MISSING (TrollStore did not apply it)" : "present"
     }
 
     func stop() {

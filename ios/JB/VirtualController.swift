@@ -56,8 +56,10 @@ final class VirtualHID {
         var tried = 0
         for v in variants {
             tried += 1
-            let dict = v as CFDictionary
-            if let d = create(nil, UnsafeRawPointer(Unmanaged.passUnretained(dict).toOpaque())) { created = d; break }
+            // Retained on purpose (a few bytes leaked): the dictionary must stay alive for the whole call and as long as the device.
+            let dict = Unmanaged.passRetained(v as CFDictionary)
+            if let d = create(nil, UnsafeRawPointer(dict.toOpaque())) { created = d; break }
+            dict.release()
         }
         guard let dev = created else {
             return "Creating the virtual device failed after \(tried) attempts. Entitlement com.apple.developer.hid.virtual.device in this process: \(Self.entitlementState()). Functions: \(withProps != nil ? "WithProperties " : "")\(plain != nil ? "Create" : "")."

@@ -62,22 +62,47 @@ final class VirtualHID {
             dict.release()
         }
         guard let dev = created else {
-            return "Creating the virtual device failed after \(tried) attempts. Entitlement com.apple.developer.hid.virtual.device in this process: \(Self.entitlementState()). Functions: \(withProps != nil ? "WithProperties " : "")\(plain != nil ? "Create" : "")."
+            return "Creating the virtual device failed after \(tried) attempts. iOS \(ProcessInfo.processInfo.operatingSystemVersionString). Entitlement hid.virtual.device: \(Self.entitlementState()). Sandbox-exempt entitlement: \(Self.entitlementState("com.apple.private.security.no-sandbox")). Kernel open: \(Self.kernelProbe()). Functions: \(withProps != nil ? "WithProperties " : "")\(plain != nil ? "Create" : "")."
         }
         device = dev
         return "ok"
     }
 
     /// Asks the OS whether this process actually holds the HID virtual-device entitlement.
-    static func entitlementState() -> String {
+    static func entitlementState(_ key: String = "com.apple.developer.hid.virtual.device") -> String {
         guard let sec = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW),
               let f1 = dlsym(sec, "SecTaskCreateFromSelf"),
               let f2 = dlsym(sec, "SecTaskCopyValueForEntitlement") else { return "unknown (Security symbols missing)" }
         typealias F1 = @convention(c) (CFAllocator?) -> CFTypeRef?
         typealias F2 = @convention(c) (CFTypeRef, CFString, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> CFTypeRef?
         guard let task = unsafeBitCast(f1, to: F1.self)(nil) else { return "unknown (no task)" }
-        let v = unsafeBitCast(f2, to: F2.self)(task, "com.apple.developer.hid.virtual.device" as CFString, nil)
+        let v = unsafeBitCast(f2, to: F2.self)(task, key as CFString, nil)
         return v == nil ? "MISSING (TrollStore did not apply it)" : "present"
+    }
+
+    /// Opens the kernel HID resource service directly so the raw kern_return code shows why creation fails.
+    static func kernelProbe() -> String {
+        guard let io = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW),
+              let m = dlsym(io, "IOServiceMatching"),
+              let g = dlsym(io, "IOServiceGetMatchingService"),
+              let o = dlsym(io, "IOServiceOpen"),
+              let cl = dlsym(io, "IOServiceClose") else { return "symbols missing" }
+        typealias M = @convention(c) (UnsafePointer<CChar>) -> Unmanaged<CFMutableDictionary>?
+        typealias G = @convention(c) (UInt32, Unmanaged<CFMutableDictionary>?) -> UInt32
+        typealias O = @convention(c) (UInt32, UInt32, UInt32, UnsafeMutablePointer<UInt32>) -> Int32
+        typealias C = @convention(c) (UInt32) -> Int32
+        let match = unsafeBitCast(m, to: M.self), get = unsafeBitCast(g, to: G.self)
+        let open = unsafeBitCast(o, to: O.self), close = unsafeBitCast(cl, to: C.self)
+        let svc = get(0, match("IOHIDResource"))
+        if svc == 0 { return "IOHIDResource service not found" }
+        var out: [String] = []
+        for t in UInt32(0)...2 {
+            var conn: UInt32 = 0
+            let r = open(svc, mach_task_self_, t, &conn)
+            out.append("type\(t)=0x" + String(UInt32(bitPattern: r), radix: 16))
+            if r == 0 { _ = close(conn) }
+        }
+        return out.joined(separator: " ")
     }
 
     func stop() {

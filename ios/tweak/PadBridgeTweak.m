@@ -569,7 +569,27 @@ static void pb_showBubble(int attempt) {
 
 // ---------------------------------------------------------------- entry point
 
+#ifdef PB_SYSTEM
+// Jailbreak build: the dylib is injected into every UIKit app, so only continue in apps on the allow-list.
+static BOOL pb_appAllowed(void) {
+    NSString *bid = [[NSBundle mainBundle] bundleIdentifier] ?: @"";
+    if (!bid.length || [bid hasPrefix:@"com.apple."]) return NO;
+    NSMutableSet *ids = [NSMutableSet setWithArray:@[ @"com.rileytestut.Delta", @"com.mojang.minecraftpe" ]];
+    for (NSString *path in @[ @"/var/jb/var/mobile/Library/PadBridge/apps.txt", @"/var/mobile/Library/PadBridge/apps.txt" ]) {
+        NSString *txt = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+        for (NSString *l in [txt componentsSeparatedByString:@"\n"]) {
+            NSString *t = [l stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (t.length && ![t hasPrefix:@"#"]) [ids addObject:t];
+        }
+    }
+    return [ids containsObject:bid];
+}
+#endif
+
 __attribute__((constructor)) static void pb_init(void) {
+#ifdef PB_SYSTEM
+    if (!pb_appAllowed()) return;
+#endif
     pb_lock = [NSObject new];
     NSString *path = [pb_docs() stringByAppendingPathComponent:@"padbridge.log"];
     [[NSFileManager defaultManager] removeItemAtPath:path error:nil];

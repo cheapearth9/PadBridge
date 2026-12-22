@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install tools
-        run: brew install xcodegen ldid
+        run: brew install xcodegen ldid dpkg
 
       - name: Generate Xcode project
         working-directory: ios
@@ -52,6 +52,26 @@ jobs:
           codesign --remove-signature PadBridgeTweak.dylib
           file PadBridgeTweak.dylib; otool -l PadBridgeTweak.dylib | grep -c LC_CODE_SIGNATURE || true
 
+      - name: Build jailbreak tweak packages (.deb)
+        working-directory: ios/tweak
+        run: |
+          clang -dynamiclib -arch arm64 -fobjc-arc -O2 -DPB_SYSTEM \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -miphoneos-version-min=15.0 \
+            -framework Foundation -framework CoreGraphics -framework QuartzCore -framework UIKit -framework GameController \
+            -install_name @rpath/PadBridge.dylib \
+            PadBridgeTweak.m -o PadBridge.dylib
+          ldid -S PadBridge.dylib
+          make_deb() { # $1 = name suffix, $2 = arch, $3 = prefix
+            d=pkg-$1; rm -rf $d
+            mkdir -p $d/DEBIAN $d$3/Library/MobileSubstrate/DynamicLibraries
+            cp PadBridge.dylib $d$3/Library/MobileSubstrate/DynamicLibraries/PadBridge.dylib
+            printf '{ Filter = { Bundles = ( "com.apple.UIKit" ); }; }\n' > $d$3/Library/MobileSubstrate/DynamicLibraries/PadBridge.plist
+            printf 'Package: com.padbridge.tweak\nName: Pad Bridge\nVersion: 1.0-${{ github.run_number }}\nArchitecture: %s\nDescription: Virtual game controller fed by the Pad Bridge Android host\nDepends: mobilesubstrate\nSection: Tweaks\nMaintainer: padbridge\nAuthor: padbridge\n' "$2" > $d/DEBIAN/control
+            dpkg-deb -Zgzip -b $d ../out-PadBridgeTweak-$1.deb
+          }
+          make_deb rootless iphoneos-arm64 /var/jb
+          make_deb rootful iphoneos-arm ""
+
       - name: Package IPAs
         working-directory: ios
         run: |
@@ -63,6 +83,8 @@ jobs:
           (cd out/normal && zip -qr ../PadBridgeClient-build${{ github.run_number }}.ipa Payload)
           (cd out/jb && zip -qr ../PadBridgeJB-build${{ github.run_number }}.ipa Payload)
           cp tweak/PadBridgeTweak.dylib out/PadBridgeTweak.dylib
+          cp out-PadBridgeTweak-rootless.deb out/PadBridgeTweak-jailbreak-rootless.deb
+          cp out-PadBridgeTweak-rootful.deb out/PadBridgeTweak-jailbreak-rootful.deb
 
       - uses: actions/upload-artifact@v4
         with:
@@ -70,6 +92,8 @@ jobs:
           path: |
             ios/out/*.ipa
             ios/out/PadBridgeTweak.dylib
+            ios/out/PadBridgeTweak-jailbreak-rootless.deb
+            ios/out/PadBridgeTweak-jailbreak-rootful.deb
 
       # One release holds the normal IPA, the jailbreak IPA and the LiveContainer tweak.
       - name: Publish release
@@ -86,3 +110,5 @@ jobs:
             ios/out/PadBridgeClient-build${{ github.run_number }}.ipa
             ios/out/PadBridgeJB-build${{ github.run_number }}.ipa
             ios/out/PadBridgeTweak.dylib
+            ios/out/PadBridgeTweak-jailbreak-rootless.deb
+            ios/out/PadBridgeTweak-jailbreak-rootful.deb

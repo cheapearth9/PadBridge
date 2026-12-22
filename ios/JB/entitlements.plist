@@ -18,6 +18,12 @@
     <true/>
     <key>com.apple.developer.hid.virtual.device</key>
     <true/>
+    <key>com.apple.private.persona-mgmt</key>
+    <true/>
+    <key>com.apple.private.security.disk-device-access</key>
+    <true/>
+    <key>com.apple.private.hid.client.admin</key>
+    <true/>
     <key>com.apple.security.network.client</key>
     <true/>
 </dict>

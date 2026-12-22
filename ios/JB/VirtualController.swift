@@ -166,16 +166,25 @@ struct JBSection: View {
                     if failed { failed = false; return } // revert after a failed start: keep the error text
                     if on {
                         let r = VirtualHID.shared.start()
-                        result = r
                         if r == "ok" {
+                            result = "ok"
                             client.onState = { VirtualHID.shared.send(HIDReports.xbox($0)) }
                         } else {
-                            failed = true
-                            enabled = false
+                            // normal process is not privileged enough: retry through a root copy of this app
+                            let rr = RootBridge.start()
+                            if rr == "ok" {
+                                result = "ok (via root helper)"
+                                client.onState = { RootBridge.send(HIDReports.xbox($0)) }
+                            } else {
+                                result = r + "\n\nRoot helper: " + rr
+                                failed = true
+                                enabled = false
+                            }
                         }
                     } else {
                         client.onState = nil
                         VirtualHID.shared.stop()
+                        RootBridge.stop()
                         result = "Off"
                     }
                 }

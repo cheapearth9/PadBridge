@@ -73,7 +73,7 @@ enum RootBridge {
         var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
         defer { for p in argv { free(p) } }
         var child: pid_t = 0
-        let rs = posix_spawn(&child, path, nil, &attr, &argv, _NSGetEnviron().pointee)
+        let rs = posix_spawn(&child, path, nil, &attr, &argv, environ)
         if rs != 0 { return "posix_spawn failed: \(String(cString: strerror(rs))) (needs com.apple.private.persona-mgmt)" }
         pid = child
 
